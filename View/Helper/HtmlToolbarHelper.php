@@ -94,13 +94,13 @@ class HtmlToolbarHelper extends ToolbarHelper {
 			}
 
 			$isObject = is_object($value);
-			if ($isObject && $printedObjects->contains($value)) {
+			if ($isObject && $printedObjects->offsetExists($value)) {
 				$isObject = false;
 				$value = ' - recursion';
 			}
 
 			if ($isObject) {
-				$printedObjects->attach($value);
+				$printedObjects->offsetSet($value);
 			}
 
 			if (
