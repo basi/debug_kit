@@ -62,6 +62,28 @@ var DEBUGKIT = function () {
 		});
 	}
 
+	var JQUERY_INTEGRITY = 'sha256-spTpc4lvj4dOkKjrGokIrHkJgNA0xMS98Pw9N7ir9oI=';
+
+	function warn(message) {
+		if (window.console && window.console.warn) {
+			window.console.warn(message);
+		}
+	}
+
+	// Resolve the bundled jQuery URL from the data attribute DebugKit puts on
+	// its own <script> tags, so no inline <script> (which a strict
+	// Content-Security-Policy blocks) is needed to pass it to the page.
+	function jqueryUrl() {
+		var scripts = document.getElementsByTagName('script');
+		for (var i = 0; i < scripts.length; i++) {
+			var url = scripts[i].getAttribute('data-debugkit-jquery-url');
+			if (url) {
+				return url;
+			}
+		}
+		return null;
+	}
+
 	// Push checking for jQuery at the end of the stack.
 	// This will catch JS included at the bottom of a page.
 	setTimeout(function() {
@@ -70,15 +92,38 @@ var DEBUGKIT = function () {
 			DEBUGKIT.$ = window.jQuery;
 			initOnReady();
 		} else {
-			var req = new XMLHttpRequest();
-			req.onload = function () {
-				eval(this.responseText);
+			var override = typeof window.DEBUGKIT_JQUERY_URL === 'string' && window.DEBUGKIT_JQUERY_URL;
+			var url = override || jqueryUrl();
+			if (!url) {
+				warn('DebugKit: jQuery URL not found (data-debugkit-jquery-url is missing).');
+				return;
+			}
+			if (!window.fetch || !window.Request || !('integrity' in window.Request.prototype)) {
+				warn('DebugKit: this browser does not support fetch() with integrity, so jQuery was not loaded.');
+				return;
+			}
+			var options = {credentials: 'same-origin'};
+			if (!override) {
+				options.mode = 'same-origin';
+				options.integrity = JQUERY_INTEGRITY;
+			}
+			Promise.resolve().then(function () {
+				return window.fetch(new URL(url, window.location.href).href, options);
+			}).then(function (response) {
+				if (!response.ok) {
+					throw new Error('HTTP ' + response.status);
+				}
+				return response.text();
+			}).then(function (source) {
+				eval(source);
 				// Restore both $ and jQuery to the original values.
 				DEBUGKIT.$ = jQuery.noConflict(true);
 				initOnReady();
-			};
-			req.open('get', window.DEBUGKIT_JQUERY_URL, true);
-			req.send();
+			}, function (error) {
+				warn('DebugKit: could not load jQuery from ' + url + ' (' + error + ')' + (override ? '.' :
+					'. It must be same-origin and byte-identical to the bundled jquery.js;' +
+					' set window.DEBUGKIT_JQUERY_URL to use another copy.'));
+			});
 		}
 	}, 0);
 })();
